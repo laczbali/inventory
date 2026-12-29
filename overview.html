@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventory - overview</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9; --surface: #ffffff; --text: #1c2430; --muted: #5d6878;
+  --line: #d5dae2; --grid: #dde1e8; --edge: #8390a3; --accent: #2457c5;
+  --open: #9a5b00; --decided: #2457c5; --built: #1d7a46;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14181f; --surface: #1d232d; --text: #e5e9f0; --muted: #9aa6b8;
+    --line: #343d4b; --grid: #28303c; --edge: #74829a; --accent: #82a9ff;
+    --open: #eab04d; --decided: #82a9ff; --built: #64c991;
+  }
+}
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+#app { display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; align-items: center; gap: 24px; padding: 0 20px; background: var(--surface); border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; }
+header strong { white-space: nowrap; }
+nav { display: flex; }
+nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 12px 14px 10px; color: var(--muted); white-space: nowrap; }
+nav button:hover { color: var(--text); }
+nav button:focus-visible { outline-offset: -3px; }
+nav button[aria-current] { color: var(--text); border-bottom-color: var(--accent); }
+main { flex: 1; min-height: 0; position: relative; }
+.message { padding: 32px; }
+
+.tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border: 1px solid currentColor; border-radius: 4px; white-space: nowrap; }
+.open { color: var(--open); } .decided { color: var(--decided); } .built { color: var(--built); }
+ul { margin: 8px 0; padding-left: 20px; }
+summary { cursor: pointer; color: var(--muted); }
+details { margin-top: 8px; }
+
+.doc { height: 100%; overflow-y: auto; }
+.doc > div { max-width: 720px; margin: 0 auto; padding: 28px 24px 64px; }
+.doc section { margin-bottom: 32px; }
+.doc h2 { font-size: 19px; margin: 0; }
+.doc p { margin: 8px 0; }
+.heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.chart { height: 100%; position: relative; overflow: hidden; }
+.chart svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.chart svg.dragging { cursor: grabbing; }
+.node, .group-label { cursor: pointer; outline: none; }
+.dragging .node, .dragging .group-label { cursor: grabbing; }
+.node rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.node:hover rect, .node:focus-visible rect, .node.selected rect { stroke: var(--accent); }
+.node.selected rect { stroke-width: 2.5; }
+.node text, .group-label text { fill: var(--text); font-size: 14px; font-weight: 600; }
+.node text.column { font-size: 12px; font-weight: 400; }
+.table-line { stroke: var(--line); }
+.node text.note { fill: var(--muted); font-size: 12px; font-weight: 400; }
+svg text.status { fill: currentColor; font-size: 11px; }
+.group-box { fill: var(--accent); fill-opacity: .05; stroke: var(--line); stroke-dasharray: 5 4; }
+.group-label rect { fill: transparent; }
+.group-label:hover text:first-of-type, .group-label:focus-visible text:first-of-type, .group-label.selected text:first-of-type { fill: var(--accent); }
+.edge { fill: none; stroke: var(--edge); stroke-width: 1.5; }
+.edge-label { fill: var(--muted); font-size: 12px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
+.controls { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.controls button { background: none; border: 0; border-right: 1px solid var(--line); padding: 6px 12px; }
+.controls button:last-child { border-right: 0; }
+.controls button:hover { background: var(--bg); }
+.controls button:focus-visible { outline-offset: -3px; }
+.panel { position: absolute; top: 16px; right: 16px; width: 320px; max-width: calc(100% - 32px); max-height: calc(100% - 84px); overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+.panel h2 { font-size: 16px; margin: 0; flex: 1; }
+.panel .close { background: none; border: 0; color: var(--muted); padding: 0 4px; }
+.panel .heading { flex-wrap: nowrap; align-items: flex-start; }
+</style>
+</head>
+<body>
+<div id="app"><p class="message">Loading...</p></div>
+
+<script>
+/* ---------- CONTENT: edit this block to change the documentation ----------
+Doc tab:   { id, title, type: 'doc', sections: [{ id, title, status?, text?, points?, more? }] }
+Chart tab: { id, title, type: 'chart', groups?, nodes, edges }
+  group:   { id, title, status?, points?, more? }
+  node:    { id, title, note?, status?, group?, x, y, points?, more?, columns? }
+  column:  { name, type, text? }   A node with columns is drawn as a database table.
+  edge:    { from, to, label? }   For tables, from and to can name a column: 'items.inventory_id'.
+status: 'open' | 'decided' | 'built'. points and more are lists of short strings. more is collapsed by default.
+Keep ids stable: saved view state refers to them. */
+const CONTENT = {
+  name: 'Inventory',
+  tabs: [
+    {
+      id: 'readme', title: 'Readme', type: 'doc',
+      sections: [
+        {
+          id: 'about', title: 'About the app', status: 'decided',
+          text: 'A tool for doing the end-of-year inventory at a store.',
+          points: [
+            'Users: very non-technical people at one store',
+            'Core job: set the quantity and price of about 1500 products, then export the results',
+            'Language: the UI is Hungarian only. Code, comments and docs are in English.',
+            'Device: old desktop or laptop, about 1366x768, with internet and the latest Chrome',
+            'Hosting: Cloudflare',
+            'First real use: end of 2027',
+          ],
+        },
+        {
+          id: 'rules', title: 'Rules', status: 'decided',
+          points: [
+            'Speed of entering quantities comes first. Everything else is secondary.',
+            'The main flow never needs a mouse.',
+            'Everyone sees the same thing. There is no per-user state, except the field being edited and the theme.',
+            'The starting list is only for search and default prices. The inventory fills up as products are entered.',
+            'A product that is not in the starting list is treated as a likely typing error, but can be added.',
+            'A product appears only once per inventory. Its name identifies it.',
+            'It must be extremely clear which prices were changed and which are the default.',
+            'Products keep the order they were entered in. Users can change it by drag and drop.',
+            'Sorting never changes the saved manual order. One click always restores it.',
+            'Empty or 0 quantity: the product is left out of this report, but stays in future starting lists.',
+            'Deleted row: the product is left out of this report and of future starting lists.',
+            'The UI must make this difference clear.',
+            'Only one inventory can be open at a time.',
+            'A closed inventory cannot be edited. It can be reopened, with a confirmation.',
+            'Several people can edit at the same time. The last change wins.',
+            'The total is always visible while entering, checking and correcting.',
+            'Row total = quantity x unit price. Final result = sum of all rows.',
+          ],
+          more: [
+            'Name matching ignores upper/lower case and extra spaces.',
+            'Units: piece, kilogram, meter.',
+            'Quantities can be decimal. Prices are whole forints. Totals are not rounded.',
+            'Quantities in an uploaded file are ignored.',
+            'Export and print always use the manual order.',
+            'Products with an empty or 0 quantity are shown before closing.',
+            'Edits never change other existing inventories.',
+            'A deleted product returns to future lists if it is entered again later.',
+            'Past inventories stay viewable.',
+            'Login: our own, with a one-time PIN by email, only for allowed addresses. All users have the same rights.',
+            'Theme: light by default, dark is optional. Saved per computer.',
+            'Logout: with a button, and automatically when the browser closes.',
+            'Login limits: 3 wrong PINs send a new one, 3 more lock that email for 15 minutes.',
+          ],
+        },
+        {
+          id: 'usage', title: 'Using this document',
+          points: [
+            'It is both the planning document and the developer docs.',
+            'Drag the background to pan. Scroll to zoom.',
+            'Drag a node to move it, or a group title to move the whole group.',
+            'Click a node or group title for details.',
+          ],
+          more: [
+            'Your tab, zoom, layout and open sections are saved in this browser only.',
+            'All content is in the CONTENT block of overview.html.',
+          ],
+        },
+        {
+          id: 'status', title: 'Status tags',
+          points: ['open: still to be decided', 'decided: agreed, not built yet', 'built: exists in the code', 'A * in the tab bar: the tab has open items or is still empty'],
+        },
+      ],
+    },
+    {
+      id: 'flows', title: 'User flows', type: 'chart',
+      groups: [
+        { id: 'login', title: '1. Log in', status: 'decided', points: ['Our own login, not Cloudflare Access.'] },
+        { id: 'start', title: '2. Start an inventory', status: 'decided' },
+        { id: 'count', title: '3. Enter products (main flow)', status: 'decided', points: ['Works with the keyboard only: type, Enter, quantity, Enter, repeat.'] },
+        { id: 'fix', title: '4. Check and correct', status: 'decided', points: ['The total of the whole inventory is always visible. It does not scroll away.', 'It updates after every saved change, including changes by others.'] },
+        { id: 'close', title: '5. Close', status: 'decided' },
+        { id: 'export', title: '6. View and export', status: 'decided', points: ['Columns: name, unit, quantity, unit price, row total. No row numbers.', 'An open inventory can be exported and printed too, with a clear "Not final" label.'] },
+      ],
+      nodes: [
+        { id: 'login-email', group: 'login', title: 'Enter email', note: 'With Turnstile check', x: 0, y: 0, points: ['Cloudflare Turnstile blocks bots.', 'Allowed addresses are in a config file.'] },
+        { id: 'login-denied', group: 'login', title: 'Not allowed', note: 'Contact an admin', x: 0, y: 110, points: ['Shows a general message: contact an admin.', 'No email is sent.'] },
+        { id: 'login-send', group: 'login', title: 'Get PIN', note: 'Sent by email', x: 260, y: 0, points: ['6 digits, valid for 10 minutes, works once.'] },
+        { id: 'login-pin', group: 'login', title: 'Enter PIN', note: '3 tries', x: 520, y: 0 },
+        { id: 'login-again', group: 'login', title: 'New PIN', note: 'Sent automatically', x: 520, y: 110, points: ['The old PIN stops working.', 'The user gets 3 more tries. A correct PIN logs in as usual.'] },
+        { id: 'login-locked', group: 'login', title: 'Locked', note: 'Wait 15 minutes', x: 260, y: 110, points: ['Applies to that email address only.', 'No new PIN can be requested during this time.', 'The page shows how long is left.'] },
+        { id: 'login-done', group: 'login', title: 'Inventory list', note: 'Home screen', x: 780, y: 0, points: ['Shows the open inventory and past ones.', 'Theme switch: light or dark.'] },
+        { id: 'start-new', group: 'start', title: 'New inventory', note: 'From the home screen', x: 0, y: 420, points: ['Only possible when no other inventory is open.'] },
+        { id: 'start-last', group: 'start', title: 'Previous products', note: 'From all inventories', x: 260, y: 310, points: ['The starting list is every product from all previous inventories, each one once.', 'This includes products that were on a starting list but never entered.', 'Unit and default price come from the most recent inventory that has the product.', 'Quantities are not copied.', 'Products deleted in the most recent inventory that had them are left out.'] },
+        { id: 'start-empty', group: 'start', title: 'Start empty', note: 'No starting list', x: 260, y: 420, points: ['Search covers only the products entered so far.', 'New products are added without a warning.'] },
+        { id: 'start-upload', group: 'start', title: 'Upload file', note: 'xlsx or csv', x: 260, y: 530, points: ['Used instead of the previous products.', 'Quantities in the file are ignored.', 'Its products become the starting list.'] },
+        { id: 'start-check', group: 'start', title: 'Check the data', note: 'Preview before saving', x: 520, y: 530, points: ['Match the file columns to the product fields.', 'Show duplicates and invalid rows.'] },
+        { id: 'start-ready', group: 'start', title: 'Ready to count', note: 'Inventory is open', x: 780, y: 420 },
+        { id: 'count-open', group: 'count', title: 'Open inventory', note: 'Cursor is in the field', x: 0, y: 730, points: ['One text field at the bottom, entered products above it.'] },
+        { id: 'count-type', group: 'count', title: 'Type product', note: 'Any part of the name', x: 260, y: 730, points: ['Fuzzy search in the starting list, on every key press.', 'Accents, typos and word order do not matter.', 'After going back, the typed text and matches are still there. Nothing was saved.'] },
+        { id: 'count-match', group: 'count', title: 'See matches', note: 'Best guess first', x: 520, y: 730, points: ['Products similar to the last row in the shared list come first.', 'After "pipe 2M plastic", typing "steel" suggests "pipe 2M steel".', 'Arrow keys choose another match.', 'Already entered product: scrolls to its row and selects the quantity, ready to type over.'], more: ['The product that followed it last year also ranks higher.', 'With several people entering, the last row may be someone else\'s.'] },
+        { id: 'count-qty', group: 'count', title: 'Type quantity', note: 'Enter saves the row', x: 520, y: 840, points: ['The price is already filled in with the default.', 'Escape goes back to the product field. Backspace does too, when the quantity is empty.', 'Tab goes to the price if it has to change.', 'It can be left empty or 0, which mean the same. The row is then greyed out and labelled "Not in the report".'] },
+        { id: 'count-saved', group: 'count', title: 'Saved', note: 'Ready for the next one', x: 260, y: 840, points: ['The row is added to the end of the shared list above the field.', 'The cursor goes back to the product field.'] },
+        { id: 'count-unknown', group: 'count', title: 'No match', note: 'Likely a typing error', x: 780, y: 730, points: ['Warns clearly and shows the closest products.', 'Enter alone never adds an unknown product: "Add as new" is never preselected.'], more: ['Without a starting list there is no warning.'] },
+        { id: 'count-new', group: 'count', title: 'Add as new', note: 'Last option in the list', x: 780, y: 840, points: ['Reached with the down arrow, then Enter.', 'Asks for unit and price too.', 'The row is labelled "New".'] },
+        { id: 'fix-list', group: 'fix', title: 'Scroll up', note: 'See entered products', x: 1100, y: 0, points: ['Possible at any time, without losing what is being typed.', 'Up arrow in an empty product field enters the list. Escape returns to the field.'] },
+        { id: 'fix-edit', group: 'fix', title: 'Edit row', note: 'Name, price, quantity', x: 1360, y: 0, points: ['Arrow keys move between rows. Enter edits. Typing replaces the value.', 'A changed price is highlighted, labelled "Changed" and shows the default price next to it.', 'An unchanged price is labelled "Default".', 'One click restores the default price.'], more: ['The last change wins, per field: one person can edit the price while another edits the quantity.'] },
+        { id: 'fix-name', group: 'fix', title: 'Change name', note: 'Same as in flow 3', x: 1620, y: 0, points: ['Same fuzzy search, matches, typing error warning and "Add as new".', 'Matches similar to the row above come first.', 'The quantity stays. Unit and default price come from the new product.', 'Escape cancels and keeps the old name.'], more: ['A price the user already changed is kept.', 'If the new product is already in another row, the app goes to that row and selects its quantity. The edited row does not change.', 'The old product counts as not entered. It stays in future lists unless deleted.'] },
+        { id: 'fix-delete', group: 'fix', title: 'Delete product', note: 'Asks to confirm', x: 1360, y: 110, points: ['Removed from this inventory and from future starting lists. Past inventories do not change.', 'The confirmation says this, and suggests leaving the quantity empty to skip the product only this year.'] },
+        { id: 'fix-reorder', group: 'fix', title: 'Reorder', note: 'Drag and drop', x: 1360, y: 220, points: ['Changes the manual order for everyone.', 'Only possible while the manual order is shown, without sorting.'], more: ['Secondary option for long moves: "Move to row..." in the row menu. Drag and drop stays the main way.'] },
+        { id: 'fix-sort', group: 'fix', title: 'Sort', note: 'Same for everyone', x: 1100, y: 110, points: ['For example by name, price or quantity.', 'Changes the view for everyone. The manual order stays saved.'] },
+        { id: 'fix-manual', group: 'fix', title: 'Manual order', note: 'One click to go back', x: 1100, y: 220, points: ['The default view: the order of entry, plus any reordering.', 'A clear button is visible whenever the list is sorted.'] },
+        { id: 'close-check', group: 'close', title: 'Check the result', note: 'Totals and gaps', x: 1100, y: 420, points: ['Shows products with an empty or 0 quantity. They are left out of the report, but stay in future starting lists.', 'Products can also be deleted here, to remove them from future lists.'] },
+        { id: 'close-confirm', group: 'close', title: 'Close inventory', note: 'Asks to confirm', x: 1360, y: 420 },
+        { id: 'close-locked', group: 'close', title: 'Locked', note: 'View and export only', x: 1620, y: 420, points: ['Nobody can edit it.'] },
+        { id: 'close-reopen', group: 'close', title: 'Reopen', note: 'Asks to confirm', x: 1880, y: 420, points: ['Only possible when no other inventory is open.'] },
+        { id: 'export-pick', group: 'export', title: 'Pick inventory', note: 'Open or past', x: 1100, y: 730 },
+        { id: 'export-view', group: 'export', title: 'View table', note: 'Rows and final result', x: 1360, y: 730, points: ['Export and print always use the manual order, even if the view is sorted.'] },
+        { id: 'export-xlsx', group: 'export', title: 'Excel file', note: 'Download xlsx', x: 1620, y: 730, points: ['The final result is in the last row.'] },
+        { id: 'export-print', group: 'export', title: 'Print', note: 'Prints the table', x: 1620, y: 840, points: ['Header with the date.', 'Page number on every page.', 'Total at the end.'], more: ['The date is the closing date, or the print date while the inventory is open.'] },
+        { id: 'login-out', group: 'login', title: 'Log out', note: 'Button, or close browser', x: 780, y: 110, points: ['The button is always visible.', 'Closing the whole browser also logs out. Closing one tab does not.'] },
+      ],
+      edges: [
+        { from: 'login-email', to: 'login-send', label: 'allowed' },
+        { from: 'login-email', to: 'login-denied', label: 'not on the list' },
+        { from: 'login-pin', to: 'login-again', label: '3 wrong' },
+        { from: 'login-again', to: 'login-locked', label: '3 wrong' },
+        { from: 'login-send', to: 'login-pin' },
+        { from: 'login-pin', to: 'login-done' },
+        { from: 'login-done', to: 'login-out' },
+        { from: 'start-new', to: 'start-last', label: 'default' },
+        { from: 'start-new', to: 'start-empty' },
+        { from: 'start-empty', to: 'start-ready' },
+        { from: 'start-new', to: 'start-upload' },
+        { from: 'start-last', to: 'start-ready' },
+        { from: 'start-upload', to: 'start-check' },
+        { from: 'start-check', to: 'start-ready' },
+        { from: 'count-open', to: 'count-type' },
+        { from: 'count-type', to: 'count-match' },
+        { from: 'count-match', to: 'count-qty', label: 'Enter' },
+        { from: 'count-qty', to: 'count-saved', label: 'Enter' },
+        { from: 'count-qty', to: 'count-type', label: 'Esc' },
+        { from: 'count-saved', to: 'count-type', label: 'next' },
+        { from: 'count-match', to: 'count-unknown', label: 'none' },
+        { from: 'count-unknown', to: 'count-new', label: 'sure' },
+        { from: 'count-new', to: 'count-qty' },
+        { from: 'fix-list', to: 'fix-edit' },
+        { from: 'fix-edit', to: 'fix-name', label: 'name' },
+        { from: 'fix-list', to: 'fix-delete' },
+        { from: 'fix-list', to: 'fix-reorder' },
+        { from: 'fix-list', to: 'fix-sort' },
+        { from: 'fix-sort', to: 'fix-manual' },
+        { from: 'close-check', to: 'close-confirm' },
+        { from: 'close-confirm', to: 'close-locked' },
+        { from: 'close-locked', to: 'close-reopen', label: 'mistake' },
+        { from: 'export-pick', to: 'export-view' },
+        { from: 'export-view', to: 'export-xlsx' },
+        { from: 'export-view', to: 'export-print' },
+      ],
+    },
+    {
+      id: 'architecture', title: 'System architecture', type: 'chart',
+      groups: [
+        { id: 'browser', title: 'In the browser' },
+        { id: 'cloudflare', title: 'On Cloudflare' },
+        { id: 'delivery', title: 'Build and deploy' },
+      ],
+      nodes: [
+        {
+          id: 'files', group: 'browser', title: 'Excel and CSV', note: 'Import and export', status: 'decided', x: 0, y: 0,
+          points: ['Files are read and created in the browser.', 'The API only receives clean rows.'],
+          more: ['Library still to be chosen.'],
+        },
+        {
+          id: 'texts', group: 'browser', title: 'UI texts', note: 'Hungarian only', status: 'decided', x: 0, y: 110,
+          points: ['All Hungarian texts are in one file, with English keys.', 'Numbers use the Hungarian format, such as 1 234,5.'],
+          more: ['Quantity fields accept both a comma and a dot as the decimal sign.', 'Excel and print headings are Hungarian too.'],
+        },
+        {
+          id: 'print', group: 'browser', title: 'Print', note: 'Browser print dialog', status: 'decided', x: 0, y: 220,
+          points: ['A print stylesheet for the table. No PDF library.'],
+          more: ['Page numbers are set by the page itself. This works in the latest Chrome.'],
+        },
+        {
+          id: 'app', group: 'browser', title: 'Web app', note: 'React, TypeScript, Vite', status: 'decided', x: 280, y: 110,
+          points: ['Designed for 1366x768 and old computers.', 'Searches the starting list in the browser, so matches appear instantly.', 'Saves each change as it is made.', 'Asks for other people\'s changes every 3 seconds.'],
+          more: [
+            'Only the visible rows are drawn, so 1500 products stay fast.',
+            'Live updates over WebSockets are not needed for a few users.',
+          ],
+        },
+        {
+          id: 'ci', group: 'delivery', title: 'GitHub Actions', note: 'Builds and deploys', status: 'decided', x: 600, y: -180,
+          points: ['Pull request: type check, tests and build.', 'Merge to main: the same checks, then database changes, then deploy.'],
+          more: ['The Cloudflare API token is stored as a GitHub secret.'],
+        },
+        {
+          id: 'static', group: 'cloudflare', title: 'Static files', note: 'The built web app', status: 'decided', x: 600, y: 0,
+          points: ['Served by the same Worker as the API, so there is one thing to deploy.', 'Loads before login, so it contains no inventory data.'],
+        },
+        {
+          id: 'api', group: 'cloudflare', title: 'API', note: 'Cloudflare Worker', status: 'decided', x: 600, y: 110,
+          points: ['Enforces the rules: unique names, one open inventory, no edits when closed.', 'Handles login: allowed emails, PINs, lockout and sessions.', 'Rejects every data request without a valid session.'],
+          more: [
+            'The session cookie has no end date, so the browser deletes it when it closes.',
+            'The server also ends each session after 12 hours.',
+            'If Chrome is set to reopen its last tabs, it may keep the cookie. The 12-hour limit covers that.',
+            'Why not Cloudflare Access: its documented PIN login has no message for addresses not allowed, no wrong-PIN limits and no Turnstile.',
+          ],
+        },
+        {
+          id: 'turnstile', group: 'cloudflare', title: 'Turnstile', note: 'Bot check at login', status: 'decided', x: 600, y: 220,
+          points: ['Shown on the login page. The API verifies every result.', 'Free, and available in Hungarian.'],
+        },
+        {
+          id: 'email', group: 'cloudflare', title: 'Email', note: 'Sends the PIN', status: 'open', x: 900, y: 220,
+          points: ['Sent from a domain we already have on Cloudflare.', 'Option 1: Cloudflare Email Service on the paid plan, from $5 per month.', 'Option 2: a separate service, such as Resend.'],
+          more: [
+            'The Cloudflare free plan is ruled out: every user would have to verify their address first.',
+            'Cloudflare sending is still in beta, so test delivery early.',
+            'The rest of the app does not depend on this choice.',
+          ],
+        },
+        {
+          id: 'db', group: 'cloudflare', title: 'Database', note: 'Cloudflare D1 (SQLite)', status: 'decided', x: 900, y: 110,
+          points: ['Tables and columns are in the Database tab.', 'Each inventory has its own rows, so edits never affect other years.'],
+          more: ['Backup: can be restored to any minute of the last 7 days (free plan) or 30 days (paid plan).'],
+        },
+      ],
+      edges: [
+        { from: 'app', to: 'files' }, { from: 'app', to: 'texts' }, { from: 'app', to: 'print' },
+        { from: 'ci', to: 'static', label: 'deploys' },
+        { from: 'app', to: 'static' }, { from: 'app', to: 'api', label: 'HTTPS' },
+        { from: 'api', to: 'turnstile' }, { from: 'api', to: 'email' },
+        { from: 'api', to: 'db' },
+      ],
+    },
+    {
+      id: 'database', title: 'Database', type: 'chart',
+      groups: [
+        { id: 'data', title: 'Inventory data' },
+        { id: 'login', title: 'Login' },
+      ],
+      nodes: [
+        {
+          id: 'inventories', group: 'data', title: 'inventories', status: 'open', x: 0, y: 0,
+          points: ['One row per inventory.', 'A unique index allows only one open inventory.'],
+          columns: [
+            { name: 'id', type: 'integer PK' },
+            { name: 'name', type: 'text' },
+            { name: 'status', type: 'text', text: 'open or closed' },
+            { name: 'sort', type: 'text, null', text: 'Shared sorting. Null means manual order.' },
+            { name: 'revision', type: 'integer', text: 'Goes up by one with every change to the inventory or its items.' },
+            { name: 'created_at', type: 'text' },
+            { name: 'closed_at', type: 'text, null' },
+          ],
+        },
+        {
+          id: 'items', group: 'data', title: 'items', status: 'open', x: 400, y: 0,
+          points: ['Products entered in an inventory.', 'name_key is unique within an inventory.'],
+          more: ['Totals are calculated, not stored.', 'Entering a deleted product again restores its row.', 'Deleting a product that nobody entered adds a row marked as deleted.'],
+          columns: [
+            { name: 'id', type: 'integer PK' },
+            { name: 'inventory_id', type: 'integer FK' },
+            { name: 'position', type: 'real', text: 'Manual order. A moved row gets a value between its neighbours.' },
+            { name: 'name', type: 'text' },
+            { name: 'name_key', type: 'text', text: 'Name in lower case, without extra spaces.' },
+            { name: 'unit', type: 'text', text: 'piece, kilogram or meter' },
+            { name: 'quantity_milli', type: 'integer', text: 'Quantity x 1000, so 1.5 is 1500. Empty is 0.' },
+            { name: 'price', type: 'integer', text: 'Unit price in whole forints.' },
+            { name: 'default_price', type: 'integer, null', text: 'Used to show if the price was changed. Null means a new product.' },
+            { name: 'deleted', type: 'integer', text: '1 if deleted. The row is kept, so future starting lists can leave it out.' },
+            { name: 'revision', type: 'integer', text: 'The inventory revision of the last change. Browsers ask for rows newer than the last one they have.' },
+            { name: 'updated_at', type: 'text' },
+            { name: 'updated_by', type: 'text', text: 'Email of the user.' },
+          ],
+        },
+        {
+          id: 'starting_items', group: 'data', title: 'starting_items', status: 'open', x: -400, y: 0,
+          points: ['The starting list of an inventory. Does not change after the start.', 'Used for search and default prices.'],
+          more: ['Previous products: items and starting_items of all inventories, one row per name_key. The most recent inventory wins, and items win over starting_items.', 'A product is left out if its most recent row is deleted.'],
+          columns: [
+            { name: 'inventory_id', type: 'integer PK, FK' },
+            { name: 'name_key', type: 'text PK' },
+            { name: 'name', type: 'text' },
+            { name: 'unit', type: 'text' },
+            { name: 'price', type: 'integer' },
+            { name: 'position', type: 'integer', text: 'Order in the source. Used to suggest the next product.' },
+          ],
+        },
+        {
+          id: 'login_pins', group: 'login', title: 'login_pins', status: 'open', x: -400, y: 480,
+          points: ['One row per email. Holds the current PIN and the lock.'],
+          more: ['Allowed emails are in the config file, not in the database.'],
+          columns: [
+            { name: 'email', type: 'text PK' },
+            { name: 'pin_hash', type: 'text', text: 'Never the PIN itself.' },
+            { name: 'expires_at', type: 'text', text: '10 minutes after sending.' },
+            { name: 'wrong_tries', type: 'integer', text: 'Wrong tries for the current PIN.' },
+            { name: 'pin_number', type: 'integer', text: '1 for the first PIN, 2 for the automatic second one.' },
+            { name: 'locked_until', type: 'text, null' },
+          ],
+        },
+        {
+          id: 'sessions', group: 'login', title: 'sessions', status: 'open', x: 0, y: 480,
+          points: ['One row per logged-in browser.'],
+          more: ['Logging out deletes the row.'],
+          columns: [
+            { name: 'token_hash', type: 'text PK', text: 'The browser has the token. The database has only its hash.' },
+            { name: 'email', type: 'text' },
+            { name: 'created_at', type: 'text' },
+            { name: 'expires_at', type: 'text', text: '12 hours after login.' },
+          ],
+        },
+      ],
+      edges: [
+        { from: 'starting_items.inventory_id', to: 'inventories.id' },
+        { from: 'items.inventory_id', to: 'inventories.id' },
+      ],
+    },
+    { id: 'screens', title: 'Screens', type: 'doc', sections: [] },
+    { id: 'plan', title: 'Implementation plan', type: 'doc', sections: [] },
+  ],
+};
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/vue@3.5.48/dist/vue.global.prod.js"
+  integrity="sha384-MEKlxmyEkre22xYo0/89HAPNUXQBZzPuW+vG+2gDdv9wGGt0pIVOINMTvMcZBCuy" crossorigin="anonymous"></script>
+<script>
+if (!window.Vue) {
+  document.querySelector('.message').textContent = 'Could not load Vue from the CDN. Check your internet connection and refresh.';
+  throw new Error('Vue did not load');
+}
+const { createApp, reactive, ref, computed, watch, onMounted, nextTick } = Vue;
+
+/* ---------- Saved view state ---------- */
+const STORAGE_KEY = 'inventory-overview-v1';
+const loadState = () => {
+  const empty = { tab: '', views: {}, positions: {}, selected: {}, scroll: {}, expanded: {} };
+  try { return { ...empty, ...JSON.parse(localStorage.getItem(STORAGE_KEY)) }; } catch { return empty; }
+};
+const state = reactive(loadState());
+if (!CONTENT.tabs.some(t => t.id === state.tab)) state.tab = CONTENT.tabs[0].id;
+
+let saveTimer;
+const save = () => {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { console.warn('View state not saved', e); }
+};
+watch(state, () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 150); }, { deep: true });
+// Only save on exit if a change is pending, so an idle window does not overwrite a newer one.
+addEventListener('pagehide', () => { if (saveTimer) save(); });
+
+/* ---------- Shared parts ---------- */
+const StatusTag = {
+  props: ['status'],
+  template: `<span v-if="status" class="tag" :class="status">{{ status }}</span>`,
+};
+
+const Details = {
+  props: ['item', 'stateKey'],
+  setup: () => ({ state }),
+  template: `
+    <p v-if="item.text">{{ item.text }}</p>
+    <ul v-if="item.points"><li v-for="p in item.points">{{ p }}</li></ul>
+    <ul v-if="item.columns"><li v-for="c in item.columns.filter(c => c.text)"><strong>{{ c.name }}</strong>: {{ c.text }}</li></ul>
+    <details v-if="item.more" :open="state.expanded[stateKey]" @toggle="state.expanded[stateKey] = $event.target.open">
+      <summary>More</summary>
+      <ul><li v-for="p in item.more">{{ p }}</li></ul>
+    </details>`,
+};
+
+/* ---------- Documentation tab ---------- */
+const DocTab = {
+  props: ['tab'],
+  components: { StatusTag, Details },
+  setup(props) {
+    const el = ref(null);
+    onMounted(() => { el.value.scrollTop = state.scroll[props.tab.id] || 0; });
+    return { el, onScroll: () => { state.scroll[props.tab.id] = el.value.scrollTop; } };
+  },
+  template: `
+    <div class="doc" ref="el" @scroll="onScroll"><div>
+      <p v-if="!tab.sections.length">Nothing here yet.</p>
+      <section v-for="s in tab.sections" :key="s.id">
+        <div class="heading"><h2>{{ s.title }}</h2><status-tag :status="s.status" /></div>
+        <Details :item="s" :state-key="tab.id + '/' + s.id" />
+      </section>
+    </div></div>`,
+};
+
+/* ---------- Chart tab ---------- */
+const NODE_W = 180, NODE_H = 64, TABLE_W = 280, TABLE_HEAD = 40, COLUMN_H = 22;
+const GROUP_PAD = 20, GROUP_HEAD = 34;
+const MIN_ZOOM = 0.2, MAX_ZOOM = 3, DRAG_THRESHOLD = 4;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+const ChartTab = {
+  props: ['tab'],
+  components: { StatusTag, Details },
+  setup(props) {
+    const { id: tabId, nodes: rawNodes, edges: rawEdges, groups: rawGroups = [] } = props.tab;
+    const svg = ref(null);
+    const dragging = ref(false);
+    const view = computed(() => state.views[tabId] || { x: 0, y: 0, k: 1 });
+
+    const nodes = computed(() => rawNodes.map(n => ({
+      ...n, ...state.positions[tabId]?.[n.id],
+      w: n.columns ? TABLE_W : NODE_W,
+      h: n.columns ? TABLE_HEAD + n.columns.length * COLUMN_H + 10 : NODE_H,
+    })));
+    const nodeById = computed(() => Object.fromEntries(nodes.value.map(n => [n.id, n])));
+
+    const groups = computed(() => rawGroups.flatMap(g => {
+      const members = nodes.value.filter(n => n.group === g.id);
+      if (!members.length) return [];
+      const x = Math.min(...members.map(n => n.x)) - GROUP_PAD;
+      const y = Math.min(...members.map(n => n.y)) - GROUP_PAD - GROUP_HEAD;
+      const w = Math.max(...members.map(n => n.x + n.w)) + GROUP_PAD - x;
+      const h = Math.max(...members.map(n => n.y + n.h)) + GROUP_PAD - y;
+      return [{ ...g, x, y, w, h }];
+    }));
+
+    // Column edges connect the two rows. If the tables overlap horizontally, both ends use the right side.
+    const columnEdge = (a, ca, b, cb) => {
+      const right = b.x - (a.x + a.w) >= 40, left = a.x - (b.x + b.w) >= 40;
+      const ax = left ? a.x : a.x + a.w, bx = right ? b.x : b.x + b.w;
+      const ay = a.y + TABLE_HEAD + (ca + 0.5) * COLUMN_H + 4, by = b.y + TABLE_HEAD + (cb + 0.5) * COLUMN_H + 4;
+      const mx = left || right ? (ax + bx) / 2 : Math.max(ax, bx) + 60;
+      return { d: `M${ax} ${ay}C${mx} ${ay} ${mx} ${by} ${bx} ${by}`, mx, my: (ay + by) / 2 };
+    };
+    // Other edges leave and enter on the sides that face each other.
+    const edges = computed(() => rawEdges.flatMap((e, i) => {
+      const [fromId, fromColumn] = e.from.split('.'), [toId, toColumn] = e.to.split('.');
+      const a = nodeById.value[fromId], b = nodeById.value[toId];
+      const ca = fromColumn && a?.columns?.findIndex(c => c.name === fromColumn);
+      const cb = toColumn && b?.columns?.findIndex(c => c.name === toColumn);
+      if (!a || !b || ca === -1 || cb === -1) { console.warn('Edge refers to a missing node or column', e); return []; }
+      if (fromColumn && toColumn) return [{ key: i, label: e.label, ...columnEdge(a, ca, b, cb) }];
+      const acx = a.x + a.w / 2, acy = a.y + a.h / 2, bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
+      const gapX = Math.abs(bcx - acx) - (a.w + b.w) / 2, gapY = Math.abs(bcy - acy) - (a.h + b.h) / 2;
+      const horizontal = gapX >= 40 || gapX >= gapY;
+      const s = Math.sign(horizontal ? bcx - acx : bcy - acy) || 1;
+      const ax = acx + (horizontal ? s * a.w / 2 : 0), ay = acy + (horizontal ? 0 : s * a.h / 2);
+      const bx = bcx - (horizontal ? s * b.w / 2 : 0), by = bcy - (horizontal ? 0 : s * b.h / 2);
+      const mx = (ax + bx) / 2, my = (ay + by) / 2;
+      const curve = horizontal ? `${mx} ${ay} ${mx} ${by}` : `${ax} ${my} ${bx} ${my}`;
+      return [{ key: i, label: e.label, d: `M${ax} ${ay}C${curve} ${bx} ${by}`, mx, my }];
+    }));
+
+    /* Selection */
+    const selected = computed(() =>
+      [...rawNodes, ...rawGroups].find(i => i.id === state.selected[tabId]));
+    const select = id => { state.selected[tabId] = id; };
+
+    /* Zoom and pan */
+    const zoomAt = (px, py, factor) => {
+      const { x, y, k } = view.value;
+      const next = clamp(k * factor, MIN_ZOOM, MAX_ZOOM);
+      state.views[tabId] = { k: next, x: px - (px - x) * next / k, y: py - (py - y) * next / k };
+    };
+    const zoomCenter = factor => zoomAt(svg.value.clientWidth / 2, svg.value.clientHeight / 2, factor);
+    const onWheel = e => {
+      const box = svg.value.getBoundingClientRect();
+      const pixels = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      // Browsers report trackpad pinch as ctrl + wheel, with smaller deltas.
+      const speed = e.ctrlKey ? 0.01 : 0.002;
+      zoomAt(e.clientX - box.left, e.clientY - box.top, Math.exp(-clamp(pixels, -100, 100) * speed));
+    };
+    const resetView = () => {
+      const boxes = [...nodes.value, ...groups.value];
+      if (!boxes.length) { state.views[tabId] = { x: 0, y: 0, k: 1 }; return; }
+      const x0 = Math.min(...boxes.map(b => b.x)), x1 = Math.max(...boxes.map(b => b.x + b.w));
+      const y0 = Math.min(...boxes.map(b => b.y)), y1 = Math.max(...boxes.map(b => b.y + b.h));
+      const { clientWidth: w, clientHeight: h } = svg.value;
+      const k = clamp(Math.min((w - 80) / (x1 - x0), (h - 140) / (y1 - y0), 1.25), MIN_ZOOM, MAX_ZOOM);
+      state.views[tabId] = { k, x: (w - (x0 + x1) * k) / 2, y: (h - (y0 + y1) * k) / 2 };
+    };
+    const resetLayout = () => { delete state.positions[tabId]; nextTick(resetView); };
+    onMounted(() => { if (!state.views[tabId]) resetView(); });
+
+    /* Dragging: the background pans, a node moves itself, a group title moves its nodes. */
+    let drag = null;
+    const onDown = (e, item, isGroup) => {
+      if (e.button !== 0 || drag) return;
+      const moving = !item ? [] : isGroup ? nodes.value.filter(n => n.group === item.id) : [item];
+      drag = {
+        pointer: e.pointerId, item, startX: e.clientX, startY: e.clientY, view: { ...view.value },
+        origins: moving.map(n => ({ id: n.id, x: n.x, y: n.y })),
+      };
+      svg.value.setPointerCapture(e.pointerId);
+    };
+    const onMove = e => {
+      if (!drag || e.pointerId !== drag.pointer) return;
+      const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
+      if (!dragging.value && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      dragging.value = true;
+      if (!drag.item) {
+        state.views[tabId] = { ...drag.view, x: drag.view.x + dx, y: drag.view.y + dy };
+        return;
+      }
+      const moved = { ...state.positions[tabId] };
+      for (const o of drag.origins) {
+        moved[o.id] = { x: Math.round(o.x + dx / drag.view.k), y: Math.round(o.y + dy / drag.view.k) };
+      }
+      state.positions[tabId] = moved;
+    };
+    const onUp = e => {
+      if (!drag || e.pointerId !== drag.pointer) return;
+      if (!dragging.value && e.type === 'pointerup') select(drag.item?.id);
+      drag = null;
+      dragging.value = false;
+    };
+
+    const short = (text, max) => text && text.length > max ? text.slice(0, max - 3) + '...' : text;
+    return {
+      svg, view, nodes, groups, edges, selected, select, dragging, short, TABLE_HEAD, COLUMN_H, GROUP_HEAD,
+      zoomCenter, onWheel, resetView, resetLayout, onDown, onMove, onUp,
+    };
+  },
+  template: `
+    <div class="chart" @keydown.esc="select()">
+      <svg ref="svg" :class="{ dragging }" @wheel.prevent="onWheel" @pointerdown="onDown($event)"
+        @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp">
+        <defs>
+          <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"
+            :patternTransform="'translate(' + view.x + ' ' + view.y + ') scale(' + view.k + ')'">
+            <circle cx="1" cy="1" r="1" style="fill: var(--grid)" />
+          </pattern>
+          <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0 0L8 4L0 8z" style="fill: var(--edge)" />
+          </marker>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#grid)" />
+        <g :transform="'translate(' + view.x + ' ' + view.y + ') scale(' + view.k + ')'">
+          <rect v-for="g in groups" :key="g.id" class="group-box" :x="g.x" :y="g.y" :width="g.w" :height="g.h" rx="10" />
+          <path v-for="e in edges" :key="e.key" class="edge" :d="e.d" marker-end="url(#arrow)" />
+          <template v-for="e in edges" :key="e.key">
+            <text v-if="e.label" class="edge-label" :x="e.mx" :y="e.my + 4">{{ e.label }}</text>
+          </template>
+          <g v-for="g in groups" :key="g.id" class="group-label" :class="{ selected: selected?.id === g.id }"
+            :transform="'translate(' + g.x + ' ' + g.y + ')'" tabindex="0" role="button" :aria-label="g.title"
+            @pointerdown.stop="onDown($event, g, true)" @keydown.enter="select(g.id)">
+            <rect :width="g.w" :height="GROUP_HEAD" />
+            <text x="16" y="25">{{ g.title }}</text>
+            <text v-if="g.status" class="status" :class="g.status" :x="g.w - 16" y="25" text-anchor="end">{{ g.status }}</text>
+          </g>
+          <g v-for="n in nodes" :key="n.id" class="node" :class="{ selected: selected?.id === n.id }"
+            :transform="'translate(' + n.x + ' ' + n.y + ')'" tabindex="0" role="button" :aria-label="n.title"
+            @pointerdown.stop="onDown($event, n)" @keydown.enter="select(n.id)">
+            <title>{{ n.title }}</title>
+            <rect :width="n.w" :height="n.h" rx="8" />
+            <text x="14" y="27">{{ short(n.title, n.status ? 14 : 20) }}</text>
+            <text v-if="n.note && !n.columns" class="note" x="14" y="47">{{ short(n.note, 25) }}</text>
+            <template v-if="n.columns">
+              <path class="table-line" :d="'M0 ' + TABLE_HEAD + 'H' + n.w" />
+              <template v-for="(c, i) in n.columns" :key="c.name">
+                <text class="column" x="14" :y="TABLE_HEAD + 19 + i * COLUMN_H">{{ c.name }}</text>
+                <text class="note" :x="n.w - 12" :y="TABLE_HEAD + 19 + i * COLUMN_H" text-anchor="end">{{ c.type }}</text>
+              </template>
+            </template>
+            <text v-if="n.status" class="status" :class="n.status" :x="n.w - 12" y="26" text-anchor="end">{{ n.status }}</text>
+          </g>
+        </g>
+      </svg>
+      <div class="controls">
+        <button @click="zoomCenter(1 / 1.25)" aria-label="Zoom out">-</button>
+        <button @click="zoomCenter(1.25)" aria-label="Zoom in">+</button>
+        <button @click="resetView" title="Fit the whole chart on screen">Reset view</button>
+        <button @click="resetLayout" title="Move all nodes back to their original places">Reset layout</button>
+      </div>
+      <aside v-if="selected" class="panel" :key="selected.id">
+        <div class="heading">
+          <h2>{{ selected.title }}</h2>
+          <status-tag :status="selected.status" />
+          <button class="close" @click="select()">Close</button>
+        </div>
+        <p v-if="selected.note">{{ selected.note }}</p>
+        <Details :item="selected" :state-key="tab.id + '/' + selected.id" />
+      </aside>
+    </div>`,
+};
+
+/* ---------- App ---------- */
+// A tab without any content counts as open too.
+const hasOpenItems = tab => {
+  const items = [...(tab.sections || []), ...(tab.groups || []), ...(tab.nodes || [])];
+  return !items.length || items.some(i => i.status === 'open');
+};
+
+createApp({
+  components: { DocTab, ChartTab },
+  setup: () => ({
+    CONTENT, state, hasOpenItems,
+    tab: computed(() => CONTENT.tabs.find(t => t.id === state.tab)),
+    views: { doc: 'DocTab', chart: 'ChartTab' },
+  }),
+  template: `
+    <header>
+      <strong>{{ CONTENT.name }}</strong>
+      <nav aria-label="Tabs">
+        <button v-for="t in CONTENT.tabs" :key="t.id" :aria-current="t.id === tab.id ? 'page' : null" @click="state.tab = t.id">{{ t.title }}<span v-if="hasOpenItems(t)" class="open" title="Has open items" aria-label="has open items"> *</span></button>
+      </nav>
+    </header>
+    <main><component :is="views[tab.type]" :key="tab.id" :tab="tab" /></main>`,
+}).mount('#app');
+</script>
+</body>
+</html>
